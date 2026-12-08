@@ -316,15 +316,22 @@ def solve_random_systems(
     max_retry : int
         Maximum number of retries for a system to integrate before raising an exception
     return_system_names : bool
-        If True, return the names of the systems that were used to generate the trajectories
-        instead of the trajectories themselves.
+        If True, return a tuple of ``(data, system_names)`` containing both the
+        trajectories and the names of the systems actually integrated.
 
     Returns
     -------
-    torch.Tensor
+    torch.Tensor or tuple[torch.Tensor, list[str]]
         Tensor of shape (num_timesteps, num_systems, 3) containing
-        the solution trajectories for all nodes
+        the solution trajectories for all nodes, or a tuple of
+        ``(data, system_names)`` when ``return_system_names=True``.
     """
+    if num_systems == 0:
+        empty = torch.empty((num_timesteps, 0, 3), dtype=torch.float32)
+        if return_system_names:
+            return empty, []
+        return empty
+
     systems_dim3 = get_3d_chaotic_system_names()
     # Randomly select N different attractors from systems_dim3
     selected_systems = random.sample(
@@ -336,35 +343,48 @@ def solve_random_systems(
 
     # Process each model using solve_single_system
     data = []
+    used_systems = []
     for i in range(num_systems):
-        sol = None
+        primary_idx = i % len(selected_systems)
+        primary_system = selected_systems[primary_idx]
+        used_system = primary_system
+        sol = solve_single_system(
+            models[primary_idx],
+            num_timesteps,
+            make_trajectory_kwargs=make_trajectory_kwargs,
+        )
+
+        failed_systems = {primary_system} if sol is None else set()
         counter = 0
         while sol is None:
-            system = random.choice(
-                [
-                    s
-                    for s in systems_dim3
-                    if s != selected_systems[i % len(selected_systems)]
-                ]
-            )
-            alternative_model = getattr(flows, system)()
+            if counter >= max_retry:
+                raise RuntimeError(
+                    f"Failed to integrate system {primary_system} after {max_retry} attempts."
+                )
+            candidates = [s for s in systems_dim3 if s not in failed_systems]
+            if not candidates:
+                candidates = [s for s in systems_dim3 if s != primary_system] or list(
+                    systems_dim3
+                )
+            used_system = random.choice(candidates)
+            alternative_model = getattr(flows, used_system)()
             sol = solve_single_system(
                 alternative_model,
                 num_timesteps,
                 make_trajectory_kwargs=make_trajectory_kwargs,
             )
+            if sol is None:
+                failed_systems.add(used_system)
             counter += 1
-            if counter > max_retry:
-                raise Exception(
-                    f"Failed to integrate system {selected_systems[i % len(selected_systems)]} after 10 attempts."
-                )
 
         data.append(sol)
+        used_systems.append(used_system)
+
     data = torch.from_numpy(np.array(data)).float()
     data = data.permute(1, 0, 2)
 
     if return_system_names:
-        return data, selected_systems
+        return data, used_systems
     else:
         return data
 
