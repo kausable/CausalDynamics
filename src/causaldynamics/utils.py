@@ -127,12 +127,17 @@ def check_confounders(ds):
     in_dim = f"{primary}_in"
     out_dim = f"{primary}_out"
 
-    # Identify confounding sets (w/ children >= 2 on the off-diagonal; first variable)
+    # Identify confounding sets (w/ children >= 2 on the off-diagonal; first variable).
+    # Coupled SCMs ("node") store A[i, j] = 1 for i -> j along ["node_in", "node_out"],
+    # so out-degree (children) is summed over "node_out".
+    # Single dynamical systems ("dim") store Jacobian J[i, j] = df_i/dx_j (j -> i)
+    # along ["dim_in", "dim_out"], so out-degree is summed over "dim_in".
     coord_in = ds.adjacency_matrix.coords[in_dim]
     coord_out = ds.adjacency_matrix.coords[out_dim]
     off_diag = coord_in != coord_out
+    sum_dim = out_dim if primary == "node" else in_dim
 
-    child_counts = ((ds.adjacency_matrix != 0) & off_diag).sum(dim=in_dim)
+    child_counts = ((ds.adjacency_matrix != 0) & off_diag).sum(dim=sum_dim)
 
     conf_indices = np.where(child_counts.values >= 2)[0]
     is_confounded = False if conf_indices.size == 0 else True
@@ -163,23 +168,29 @@ def process_confounders(ds):
     in_dim = f"{primary}_in"
     out_dim = f"{primary}_out"
 
-    # Identify confounding sets (w/ children >= 2 on the off-diagonal; first variable)
+    # Identify confounding sets (w/ children >= 2 on the off-diagonal; first variable).
+    # Coupled SCMs ("node") store A[i, j] = 1 for i -> j along ["node_in", "node_out"],
+    # so out-degree (children) is summed over "node_out".
+    # Single dynamical systems ("dim") store Jacobian J[i, j] = df_i/dx_j (j -> i)
+    # along ["dim_in", "dim_out"], so out-degree is summed over "dim_in".
     coord_in = ds.adjacency_matrix.coords[in_dim]
     coord_out = ds.adjacency_matrix.coords[out_dim]
     off_diag = coord_in != coord_out
+    sum_dim = out_dim if primary == "node" else in_dim
+    count_dim = in_dim if primary == "node" else out_dim
 
-    child_counts = ((ds.adjacency_matrix != 0) & off_diag).sum(dim=in_dim)
+    child_counts = ((ds.adjacency_matrix != 0) & off_diag).sum(dim=sum_dim)
 
     conf_indices = np.where(child_counts.values >= 2)[0]
     if conf_indices.size == 0:
         ## No confounder found --> return original
         return ds
 
-    conf_indices = int(conf_indices[0])
+    conf_label = child_counts.coords[count_dim].values[int(conf_indices[0])]
 
     # Drop confounding variables
     ds_confounded = ds.drop_sel(
-        {in_dim: conf_indices, out_dim: conf_indices, primary: conf_indices}
+        {in_dim: conf_label, out_dim: conf_label, primary: conf_label}
     )
 
     return ds_confounded
