@@ -166,7 +166,8 @@ def initialize_x(
         # Standardize over the time dimension
         x_mean = x.mean(dim=0)
         x_var = x.var(dim=0)
-        x = (x - x_mean) / torch.sqrt(x_var)
+        safe_std = torch.where(x_var > 0, torch.sqrt(x_var), torch.ones_like(x_var))
+        x = torch.where(x_var > 0, (x - x_mean) / safe_std, torch.zeros_like(x))
 
     return x
 

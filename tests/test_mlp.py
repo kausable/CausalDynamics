@@ -1,6 +1,8 @@
 import numpy as np
 import torch
+import torch.nn.functional as F
 
+from causaldynamics.initialization import initialize_x
 from causaldynamics.mlp import calculate_magnitudes, propagate_mlp
 
 
@@ -159,3 +161,40 @@ def test_calculate_magnitudes():
 
     # Verify the magnitudes match our expectations
     assert torch.allclose(magnitudes, expected_magnitudes)
+
+
+def test_propagate_mlp_standardize_handles_zero_variance_relu():
+    """Dead ReLU outputs (zero variance) must standardize to 0.0 instead of NaN."""
+    T, N, d = 16, 3, 2
+    A = torch.tensor([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    W = torch.ones(N, d, d)
+    # Strongly negative bias forces F.relu output to identically zero
+    b = torch.full((N, d), -100.0)
+    init = torch.linspace(0.0, 1.0, T).view(T, 1, 1).expand(T, N, d).clone()
+
+    act_idx = torch.zeros(N, dtype=torch.long)
+    data = propagate_mlp(
+        A, W, b, init, standardize=True, activations=(act_idx, [F.relu])
+    )
+
+    assert torch.isfinite(data).all()
+    assert torch.allclose(data[:, 1], torch.zeros(T, d))
+    assert torch.allclose(data[:, 0], torch.zeros(T, d))
+
+
+def test_initialize_x_standardize_keeps_non_roots_zero_and_roots_unit_var():
+    """initialize_x(standardize=True) must keep zero non-roots finite and roots unit."""
+    T, N, d = 20, 3, 2
+    A = torch.tensor([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    t = torch.linspace(0.0, 2.0, T)
+    init = torch.stack([t, 3.0 * t + 5.0], dim=-1).unsqueeze(1).expand(T, N, d).clone()
+
+    x = initialize_x(init, A, standardize=True)
+
+    assert torch.isfinite(x).all()
+    # Non-root nodes (0 and 1) stay zero instead of becoming 0/0 NaN
+    assert torch.allclose(x[:, 0], torch.zeros(T, d))
+    assert torch.allclose(x[:, 1], torch.zeros(T, d))
+    # Root node (2) has zero mean and unit variance
+    assert torch.allclose(x[:, 2].mean(dim=0), torch.zeros(d), atol=1e-6)
+    assert torch.allclose(x[:, 2].var(dim=0), torch.ones(d), atol=1e-6)
