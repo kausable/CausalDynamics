@@ -113,7 +113,9 @@ def propagate_mlp(
                     # Standardize over the time dimension
                     res_mean = res.mean(dim=0)
                     res_var = res.var(dim=0)
-                    res = (res - res_mean) / torch.sqrt(res_var)
+                    res = (res - res_mean) / torch.sqrt(
+                        torch.where(res_var > 0, res_var, 1.0)
+                    )
                 x[:, idx] += res
 
     return x.to(device)
