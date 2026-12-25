@@ -113,13 +113,8 @@ def propagate_mlp(
                     # Standardize over the time dimension
                     res_mean = res.mean(dim=0)
                     res_var = res.var(dim=0)
-                    safe_std = torch.where(
-                        res_var > 0, torch.sqrt(res_var), torch.ones_like(res_var)
-                    )
-                    res = torch.where(
-                        res_var > 0,
-                        (res - res_mean) / safe_std,
-                        torch.zeros_like(res),
+                    res = (res - res_mean) / torch.sqrt(
+                        torch.where(res_var > 0, res_var, 1.0)
                     )
                 x[:, idx] += res
 
