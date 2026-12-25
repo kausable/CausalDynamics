@@ -345,40 +345,29 @@ def solve_random_systems(
     data = []
     used_systems = []
     for i in range(num_systems):
-        primary_idx = i % len(selected_systems)
-        primary_system = selected_systems[primary_idx]
-        used_system = primary_system
+        selected = selected_systems[i % len(selected_systems)]
+        system = selected
         sol = solve_single_system(
-            models[primary_idx],
+            models[i % len(models)],
             num_timesteps,
             make_trajectory_kwargs=make_trajectory_kwargs,
         )
-
-        failed_systems = {primary_system} if sol is None else set()
         counter = 0
         while sol is None:
             if counter >= max_retry:
                 raise RuntimeError(
-                    f"Failed to integrate system {primary_system} after {max_retry} attempts."
+                    f"Failed to integrate system {selected} after {max_retry} attempts."
                 )
-            candidates = [s for s in systems_dim3 if s not in failed_systems]
-            if not candidates:
-                candidates = [s for s in systems_dim3 if s != primary_system] or list(
-                    systems_dim3
-                )
-            used_system = random.choice(candidates)
-            alternative_model = getattr(flows, used_system)()
+            system = random.choice([s for s in systems_dim3 if s != selected])
             sol = solve_single_system(
-                alternative_model,
+                getattr(flows, system)(),
                 num_timesteps,
                 make_trajectory_kwargs=make_trajectory_kwargs,
             )
-            if sol is None:
-                failed_systems.add(used_system)
             counter += 1
 
         data.append(sol)
-        used_systems.append(used_system)
+        used_systems.append(system)
 
     data = torch.from_numpy(np.array(data)).float()
     data = data.permute(1, 0, 2)
